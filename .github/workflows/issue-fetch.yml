@@ -1,0 +1,52 @@
+name: issue-fetch
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+
+jobs:
+  fetch:
+    if: github.actor == '15869123'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Fetch
+        env:
+          TITLE: ${{ github.event.issue.title }}
+          NUM: ${{ github.event.issue.number }}
+        run: |
+          mkdir -p reports
+          python3 - << 'PY'
+          import os, re, html, urllib.request, urllib.parse
+          title = os.environ['TITLE'].strip()
+          num = os.environ['NUM']
+          if title.startswith('http'):
+              url = title
+          else:
+              url = 'https://html.duckduckgo.com/html/?q=' + urllib.parse.quote(title)
+          req = urllib.request.Request(url, headers={'User-Agent': 'Mozilla/5.0'})
+          try:
+              with urllib.request.urlopen(req, timeout=60) as r:
+                  raw = r.read().decode('utf-8', 'ignore')
+          except Exception as e:
+              raw = 'FETCH ERROR: ' + repr(e)
+          s = re.sub(r'(?is)<(script|style)[^>]*>.*?</\1>', ' ', raw)
+          s = re.sub(r'(?is)<[^>]+>', '\n', s)
+          s = html.unescape(s)
+          s = re.sub(r'[ \t]+', ' ', s)
+          s = re.sub(r'\n\s*\n+', '\n', s)
+          open('reports/issue-' + num + '.txt', 'w', encoding='utf-8').write(url + '\n\n' + s)
+          print(len(s), 'chars')
+          PY
+
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git add reports
+          git commit -m "report from issue" || true
+          git push
